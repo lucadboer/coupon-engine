@@ -69,14 +69,12 @@ export function parseCreateRequest(body: Record<string, unknown>): Parsed<NewCou
     }
   }
 
-  if (errors.length > 0) {
+  // The null checks repeat what errors already says, but they let TypeScript
+  // see that every value below is set.
+  if (errors.length > 0 || code === null || discount === null || expiresOn === null || minOrderCents === null) {
     return { ok: false, errors };
   }
-  // No errors means every field above was parsed, so none of them is null.
-  return {
-    ok: true,
-    value: { code: code!, discount: discount!, expiresOn: expiresOn!, usageLimit, minOrderCents: minOrderCents! },
-  };
+  return { ok: true, value: { code, discount, expiresOn, usageLimit, minOrderCents } };
 }
 
 export function parseApplyRequest(body: Record<string, unknown>): Parsed<{ cartCents: number }> {
@@ -88,10 +86,10 @@ export function parseApplyRequest(body: Record<string, unknown>): Parsed<{ cartC
     errors.push({ field: 'cartTotal', message: 'must be a string like "80.00", greater than zero' });
   }
 
-  if (errors.length > 0) {
+  if (errors.length > 0 || cartCents === null) {
     return { ok: false, errors };
   }
-  return { ok: true, value: { cartCents: cartCents! } };
+  return { ok: true, value: { cartCents } };
 }
 
 function isPresent(value: unknown): boolean {
