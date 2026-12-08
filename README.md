@@ -103,7 +103,7 @@ UPDATE coupons SET times_used = times_used + 1
 WHERE code = ? AND (usage_limit IS NULL OR times_used < usage_limit)
 ```
 
-If it changes no row, the coupon is used up. Two checkouts racing for the last use can't both get it, even from two processes, because SQLite runs one write at a time and re-checks the `WHERE`. Inside one Node process the synchronous driver already serializes requests, so the test that matters is the one with two connections on the same file. A table `CHECK` also refuses `times_used` above the limit, as a last line of defence.
+If it changes no row, the coupon is used up. Two checkouts racing for the last use can't both get it, even from two processes, because SQLite runs one write at a time and re-checks the `WHERE`. Inside one Node process the synchronous driver already serializes requests, so the tests that matter are the one with two connections on the same file and the one that fakes a lost race. A table `CHECK` also refuses `times_used` above the limit, as a last line of defence.
 
 **Order of checks on apply.** Expired, then used up, then minimum order. There's no point telling a shopper to add items for a coupon that's already dead. The rules only read; the redeem is the last step and the only write, so a rejected cart never consumes a use.
 
@@ -128,14 +128,14 @@ If it changes no row, the coupon is used up. Two checkouts racing for the last u
 
 What I'd change if this served real checkouts:
 
-- Postgres or MySQL instead of a SQLite file, behind several stateless app instances. The conditional `UPDATE` stays exactly the same.
+- Postgres or MySQL instead of a SQLite file, behind several stateless app instances. The conditional `UPDATE` stays exactly the same. An async driver with a pool, too: today a locked database blocks the whole process for up to 5 seconds.
 - A redemptions table (coupon, unique order or session id, customer, amounts, time). It gives idempotent retries, an audit trail, refunds that give the use back, per-customer limits, and a counter that can be recomputed.
 - Two-phase redemption: preview is read-only, a use is reserved when payment starts (with a timeout) and confirmed or released by the payment result.
 - One very popular code on a big launch turns one row into a write hotspot. I'd keep the atomic guard but hand out uses from Redis or split counters, and reconcile them.
 - Cache coupon definitions, never the counter.
 - Rate limit apply per session and IP. Show the shopper a generic "invalid coupon" so codes can't be enumerated, and log the exact reason.
 - Expiry in the merchant's time zone, start dates, and a currency per coupon with the right number of decimals.
-- Auth and an audit log on create. Metrics per error code, and alerts when redemptions spike.
+- Auth and an audit log on create. Require `Content-Type: application/json`, so a random web page can't post a form to the API. Metrics per error code, and alerts when redemptions spike.
 - Real migrations instead of `CREATE TABLE IF NOT EXISTS`.
 
 ## AI usage
@@ -146,4 +146,6 @@ Places where the AI's output was wrong or not good enough:
 
 1. **Expiry could break silently.** `evaluate()` took today's date as a plain `"YYYY-MM-DD"` string and compared it with `>`. Pass it a full timestamp, an easy mistake when extending the code, and every coupon expires on its last day with no error, because the longer string compares greater. Now it takes a `Date` and works out the UTC day itself. Fixed in [34d1364](https://github.com/lucadboer/coupon-engine/commit/34d1364).
 2. **Percentage discounts weren't capped.** Only fixed discounts were limited to the cart total. A percentage above 100 from a bad database row gave a negative total, and `formatMoney` printed it as `"-2.-50"`. Fixed in [aa5249e](https://github.com/lucadboer/coupon-engine/commit/aa5249e) and [f4b7964](https://github.com/lucadboer/coupon-engine/commit/f4b7964).
-3. **A test that couldn't fail.** The worked examples test only checked the total, so `evaluate()` could return any discount and stay green. Fixed in [f7b761c](https://github.com/lucadboer/coupon-engine/commit/f7b761c).
+3. **A body over 10 KB broke the connection.** The first version threw as soon as the body passed the limit and left the rest unread. The 413 went out, but the next request on the same keep-alive connection hung and failed. Now the body is read to the end and only the first 10 KB are kept. Fixed in [75fd998](https://github.com/lucadboer/coupon-engine/commit/75fd998).
+4. **A malformed URL crashed the request.** Routing used `new URL()`, which throws on a target like `//[`, so it became a 500 with a stack trace in the log. Fixed in [36849c8](https://github.com/lucadboer/coupon-engine/commit/36849c8).
+5. **Tests that passed for the wrong reason.** The worked examples test only checked the total, so `evaluate()` could return any discount and stay green ([f7b761c](https://github.com/lucadboer/coupon-engine/commit/f7b761c)). And the "20 parallel checkouts" test could never reach the branch where the redeem loses the race, because one process doesn't interleave there. Ignoring the redeem result still passed every test. A fake store now forces that branch ([53d52c6](https://github.com/lucadboer/coupon-engine/commit/53d52c6)).
