@@ -14,6 +14,9 @@ export type Coupon = {
   createdAt: string; // ISO timestamp
 };
 
+/** What a create request provides; the store adds the rest. */
+export type NewCoupon = Omit<Coupon, 'timesUsed' | 'createdAt'>;
+
 // ASCII letters, digits, '-' and '_', 3 to 32 characters.
 const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
 
