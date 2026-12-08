@@ -49,15 +49,6 @@ test('utcDate uses the UTC calendar day', () => {
   assert.equal(utcDate(new Date('2026-03-31T22:00:00-03:00')), '2026-04-01');
 });
 
-test('computeDiscount matches the arithmetic of the worked examples', () => {
-  const tenPercent = { type: 'percent', percent: 10 } as const;
-  assert.equal(computeDiscount(tenPercent, 8000), 800); // SAVE10 on 80.00 -> 72.00
-  assert.equal(computeDiscount(tenPercent, 5000), 500); // SAVE10 on 50.00 -> 45.00
-  assert.equal(computeDiscount({ type: 'fixed', amountCents: 1000 }, 800), 800); // TENOFF on 8.00 -> 0.00
-  assert.equal(computeDiscount({ type: 'percent', percent: 15 }, 3333), 499); // SAVE15 on 33.33 -> 28.34
-  assert.equal(computeDiscount({ type: 'percent', percent: 20 }, 10000), 2000); // SPRING on 100.00 -> 80.00
-});
-
 test('computeDiscount rounds a percentage down to the cent', () => {
   // 15% of 33.33 is 4.9995. Rounding half-up would give 5.00 and a total of 28.33.
   assert.equal(computeDiscount({ type: 'percent', percent: 15 }, 3333), 499);
@@ -83,12 +74,12 @@ test('computeDiscount stays exact at the largest cart', () => {
 // The table from the brief, one row per case. Applied on 2026-12-08 unless
 // the row says otherwise.
 const workedExamples = [
-  { name: 'SAVE10 on 80.00', discount: { type: 'percent', percent: 10 }, minOrderCents: 5000, expiresOn: '2027-06-30', cartCents: 8000, today: '2026-12-08', totalCents: 7200 },
-  { name: 'SAVE10 on 50.00', discount: { type: 'percent', percent: 10 }, minOrderCents: 5000, expiresOn: '2027-06-30', cartCents: 5000, today: '2026-12-08', totalCents: 4500 },
+  { name: 'SAVE10 on 80.00', discount: { type: 'percent', percent: 10 }, minOrderCents: 5000, expiresOn: '2027-06-30', cartCents: 8000, today: '2026-12-08', discountCents: 800, totalCents: 7200 },
+  { name: 'SAVE10 on 50.00', discount: { type: 'percent', percent: 10 }, minOrderCents: 5000, expiresOn: '2027-06-30', cartCents: 5000, today: '2026-12-08', discountCents: 500, totalCents: 4500 },
   { name: 'SAVE10 on 49.99', discount: { type: 'percent', percent: 10 }, minOrderCents: 5000, expiresOn: '2027-06-30', cartCents: 4999, today: '2026-12-08', rejected: 'MIN_ORDER_NOT_MET' },
-  { name: 'TENOFF on 8.00', discount: { type: 'fixed', amountCents: 1000 }, minOrderCents: 0, expiresOn: '2027-06-30', cartCents: 800, today: '2026-12-08', totalCents: 0 },
-  { name: 'SAVE15 on 33.33', discount: { type: 'percent', percent: 15 }, minOrderCents: 0, expiresOn: '2027-06-30', cartCents: 3333, today: '2026-12-08', totalCents: 2834 },
-  { name: 'SPRING on 100.00 on its expiry day', discount: { type: 'percent', percent: 20 }, minOrderCents: 0, expiresOn: '2026-03-31', cartCents: 10000, today: '2026-03-31', totalCents: 8000 },
+  { name: 'TENOFF on 8.00', discount: { type: 'fixed', amountCents: 1000 }, minOrderCents: 0, expiresOn: '2027-06-30', cartCents: 800, today: '2026-12-08', discountCents: 800, totalCents: 0 },
+  { name: 'SAVE15 on 33.33', discount: { type: 'percent', percent: 15 }, minOrderCents: 0, expiresOn: '2027-06-30', cartCents: 3333, today: '2026-12-08', discountCents: 499, totalCents: 2834 },
+  { name: 'SPRING on 100.00 on its expiry day', discount: { type: 'percent', percent: 20 }, minOrderCents: 0, expiresOn: '2026-03-31', cartCents: 10000, today: '2026-03-31', discountCents: 2000, totalCents: 8000 },
 ] as const;
 
 for (const example of workedExamples) {
@@ -98,8 +89,7 @@ for (const example of workedExamples) {
     if ('rejected' in example) {
       assert.deepEqual(result, { ok: false, reason: example.rejected });
     } else {
-      assert.ok(result.ok, `expected ${example.name} to apply`);
-      assert.equal(result.totalCents, example.totalCents);
+      assert.deepEqual(result, { ok: true, discountCents: example.discountCents, totalCents: example.totalCents });
     }
   });
 }
