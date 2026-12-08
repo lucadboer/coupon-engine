@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isValidDate, normalizeCode, utcDate } from '../src/coupon.ts';
+import { computeDiscount, isValidDate, normalizeCode, utcDate } from '../src/coupon.ts';
 
 test('normalizeCode trims and upper-cases', () => {
   assert.equal(normalizeCode('save10'), 'SAVE10');
@@ -32,4 +32,33 @@ test('utcDate uses the UTC calendar day', () => {
   assert.equal(utcDate(new Date('2026-04-01T00:00:00.000Z')), '2026-04-01');
   // 22:00 in São Paulo on March 31 is already April 1 in UTC.
   assert.equal(utcDate(new Date('2026-03-31T22:00:00-03:00')), '2026-04-01');
+});
+
+test('computeDiscount matches the arithmetic of the worked examples', () => {
+  const tenPercent = { type: 'percent', percent: 10 } as const;
+  assert.equal(computeDiscount(tenPercent, 8000), 800); // SAVE10 on 80.00 -> 72.00
+  assert.equal(computeDiscount(tenPercent, 5000), 500); // SAVE10 on 50.00 -> 45.00
+  assert.equal(computeDiscount({ type: 'fixed', amountCents: 1000 }, 800), 800); // TENOFF on 8.00 -> 0.00
+  assert.equal(computeDiscount({ type: 'percent', percent: 15 }, 3333), 499); // SAVE15 on 33.33 -> 28.34
+  assert.equal(computeDiscount({ type: 'percent', percent: 20 }, 10000), 2000); // SPRING on 100.00 -> 80.00
+});
+
+test('computeDiscount rounds a percentage down to the cent', () => {
+  // 15% of 33.33 is 4.9995. Rounding half-up would give 5.00 and a total of 28.33.
+  assert.equal(computeDiscount({ type: 'percent', percent: 15 }, 3333), 499);
+  assert.equal(computeDiscount({ type: 'percent', percent: 10 }, 1), 0);
+  assert.equal(computeDiscount({ type: 'percent', percent: 33 }, 101), 33);
+});
+
+test('computeDiscount never discounts more than the cart', () => {
+  assert.equal(computeDiscount({ type: 'percent', percent: 100 }, 4999), 4999);
+  assert.equal(computeDiscount({ type: 'fixed', amountCents: 1000 }, 1000), 1000);
+  assert.equal(computeDiscount({ type: 'fixed', amountCents: 1000 }, 1), 1);
+  assert.equal(computeDiscount({ type: 'fixed', amountCents: 250 }, 1000), 250);
+});
+
+test('computeDiscount stays exact at the largest cart', () => {
+  const largest = 99_999_999_999; // 999999999.99
+  assert.equal(computeDiscount({ type: 'percent', percent: 15 }, largest), 14_999_999_999);
+  assert.equal(computeDiscount({ type: 'percent', percent: 99 }, largest), 98_999_999_999);
 });

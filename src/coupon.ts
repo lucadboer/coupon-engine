@@ -43,3 +43,15 @@ export function isValidDate(value: string): boolean {
 export function utcDate(moment: Date): string {
   return moment.toISOString().slice(0, 10);
 }
+
+/**
+ * The discount in cents for a cart. A percentage is rounded down to a whole
+ * cent (15% of 33.33 is 4.9995, so 4.99). A fixed amount never exceeds the
+ * cart, so the total never goes below zero.
+ */
+export function computeDiscount(discount: Discount, cartCents: number): number {
+  if (discount.type === 'percent') {
+    return Math.floor((cartCents * discount.percent) / 100);
+  }
+  return Math.min(discount.amountCents, cartCents);
+}
