@@ -25,10 +25,13 @@ test('normalizeCode trims and upper-cases', () => {
   assert.equal(normalizeCode('black-friday_26'), 'BLACK-FRIDAY_26');
   assert.equal(normalizeCode('abc'), 'ABC');
   assert.equal(normalizeCode('A'.repeat(32)), 'A'.repeat(32));
+  // Codes copied from an email can bring a newline or a byte order mark along.
+  assert.equal(normalizeCode('save10\n'), 'SAVE10');
+  assert.equal(normalizeCode('\uFEFFsave10'), 'SAVE10');
 });
 
 test('normalizeCode rejects invalid codes', () => {
-  const invalid = ['', 'ab', 'A'.repeat(33), 'SAVE 10', 'SAVE10!', 'straße', 'çupom', 'SAVE/10'];
+  const invalid = ['', 'ab', 'A'.repeat(33), 'SAVE 10', 'SAVE10!', 'straße', 'çupom', 'SAVE/10', '---', '___', '-SAVE10'];
   for (const code of invalid) {
     assert.equal(normalizeCode(code), null, `expected ${JSON.stringify(code)} to be rejected`);
   }

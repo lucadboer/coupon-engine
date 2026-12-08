@@ -18,8 +18,8 @@ export type Coupon = {
 /** What a create request provides; the store adds the rest. */
 export type NewCoupon = Omit<Coupon, 'timesUsed' | 'createdAt'>;
 
-// ASCII letters, digits, '-' and '_', 3 to 32 characters.
-const CODE_PATTERN = /^[A-Za-z0-9_-]{3,32}$/;
+// 3 to 32 ASCII letters, digits, '-' and '_', starting with a letter or digit.
+const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{2,31}$/;
 
 /**
  * Trims and upper-cases a coupon code, so "save10" and " SAVE10 " are the

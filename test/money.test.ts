@@ -10,6 +10,8 @@ test('parseMoney reads decimal strings as exact cents', () => {
   assert.equal(parseMoney('0.01'), 1);
   assert.equal(parseMoney('0'), 0);
   assert.equal(parseMoney('999999999.99'), 99_999_999_999);
+  // Leading zeros are harmless, so they are accepted.
+  assert.equal(parseMoney('0080.00'), 8000);
 });
 
 test('parseMoney rejects anything that is not a plain amount string', () => {
