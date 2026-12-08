@@ -5,6 +5,8 @@ import { Agent, createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { openStore } from '../src/store.ts';
+import type { Store } from '../src/store.ts';
+import type { Coupon } from '../src/coupon.ts';
 
 // JSON bodies are checked field by field, so `any` keeps the tests short.
 type Reply = { status: number; body: any };
@@ -13,9 +15,8 @@ type Reply = { status: number; body: any };
  * Starts the real HTTP server on a free port, with an in-memory database
  * and a clock the test controls. It is shut down when the test ends.
  */
-async function startApi(t: TestContext) {
+async function startApi(t: TestContext, store: Store = openStore(':memory:')) {
   let now = new Date('2026-12-08T12:00:00Z');
-  const store = openStore(':memory:');
   const server = createServer(createApp(store, () => now));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => {
@@ -56,6 +57,11 @@ function rawRequest(port: number, method: string, path: string, options: { body?
     request.on('error', reject);
     request.end(options.body);
   });
+}
+
+/** A store that does only what a test tells it to. */
+function fakeStore(overrides: Partial<Store>): Store {
+  return { insert: () => null, find: () => null, redeem: () => false, close: () => {}, ...overrides };
 }
 
 const SAVE10 = { code: 'SAVE10', percentOff: 10, expiresOn: '2027-06-30', minOrderValue: '50.00' };
@@ -262,6 +268,36 @@ test('apply: unknown coupon is a 404, a bad cart total is a 400', async (t) => {
   assert.deepEqual(invalid.body.error.details, [{ field: 'cartTotal', message: 'must be a string like "80.00", greater than zero' }]);
 });
 
+test('apply refuses when another checkout took the last use after the coupon was read', async (t) => {
+  // The read shows one use left, but the guarded UPDATE finds none: what
+  // happens when another process wins the race between the two steps.
+  const snapshot: Coupon = {
+    code: 'SAVE10',
+    discount: { type: 'percent', percent: 10 },
+    expiresOn: '2027-06-30',
+    usageLimit: 1,
+    minOrderCents: 0,
+    timesUsed: 0,
+    createdAt: '2026-12-08T12:00:00.000Z',
+  };
+  const api = await startApi(t, fakeStore({ find: () => snapshot, redeem: () => false }));
+  const reply = await api.post('/api/coupons/SAVE10/apply', { cartTotal: '80.00' });
+  assert.equal(reply.status, 422);
+  assert.deepEqual(reply.body.error, { code: 'USAGE_LIMIT_REACHED', message: 'This coupon has no uses left.' });
+});
+
+test('an unexpected error is a 500 that hides the details', async (t) => {
+  t.mock.method(console, 'error', () => {}); // keep the expected stack trace out of the test output
+  const api = await startApi(t, fakeStore({ find: () => { throw new Error('disk failure at /var/lib/coupons.db'); } }));
+  const reply = await api.get('/api/coupons/SAVE10');
+  assert.equal(reply.status, 500);
+  assert.deepEqual(reply.body, { error: { code: 'INTERNAL_ERROR', message: 'Something went wrong.' } });
+});
+
+// A behaviour check, not proof of atomicity: inside one process the apply
+// path has no await between reading and redeeming, so requests cannot
+// interleave. The race itself is covered by the test above and by the
+// two-connection test in store.test.ts.
 test('20 parallel checkouts on a coupon with 5 uses: exactly 5 get it', async (t) => {
   const api = await startApi(t);
   await api.post('/api/coupons', { ...SAVE10, usageLimit: 5 });
