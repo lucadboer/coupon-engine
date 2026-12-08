@@ -89,17 +89,19 @@ export function createApp(store: Store, now: () => Date) {
     if (!result.ok) {
       throw new ApiError(422, result.reason, rejectionMessage(result.reason, coupon));
     }
+    // Build the reply before the write, so nothing can fail once a use is consumed.
+    const reply = {
+      code: coupon.code,
+      cartTotal: formatMoney(cartCents),
+      discount: formatMoney(result.discountCents),
+      total: formatMoney(result.totalCents),
+    };
     // Then the only write. The rules above saw a snapshot; this conditional
     // UPDATE is what enforces the limit when checkouts race for the last use.
     if (!store.redeem(coupon.code)) {
       throw new ApiError(422, 'USAGE_LIMIT_REACHED', rejectionMessage('USAGE_LIMIT_REACHED', coupon));
     }
-    sendJson(res, 200, {
-      code: coupon.code,
-      cartTotal: formatMoney(cartCents),
-      discount: formatMoney(result.discountCents),
-      total: formatMoney(result.totalCents),
-    });
+    sendJson(res, 200, reply);
   }
 
   /** A code that is not even valid cannot exist, so it is a 404 as well. */
