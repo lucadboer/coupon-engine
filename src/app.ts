@@ -144,12 +144,14 @@ export function createApp(store: Store, now: () => Date) {
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
+  // Read to the end even when the body is too large, but stop keeping it.
+  // Leaving the rest unread would break the next request on this connection.
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) {
-      throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Request body is larger than 10 KB.');
-    }
-    chunks.push(chunk);
+    if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+  }
+  if (size > MAX_BODY_BYTES) {
+    throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Request body is larger than 10 KB.');
   }
 
   let body: unknown;

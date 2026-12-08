@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { Agent, createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.ts';
 import { openStore } from '../src/store.ts';
@@ -22,7 +22,8 @@ async function startApi(t: TestContext) {
     server.close();
     store.close();
   });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
 
   async function call(method: string, path: string, body?: unknown): Promise<Reply> {
     // A string body is sent as is, to test broken JSON.
@@ -33,12 +34,28 @@ async function startApi(t: TestContext) {
 
   return {
     base,
+    port,
     post: (path: string, body: unknown) => call('POST', path, body),
     get: (path: string) => call('GET', path),
     setNow: (iso: string) => {
       now = new Date(iso);
     },
   };
+}
+
+/**
+ * A low-level request with node:http, for what fetch cannot do: send a raw
+ * path such as "//[" or reuse one connection on purpose through an agent.
+ */
+function rawRequest(port: number, method: string, path: string, options: { body?: string; agent?: Agent } = {}) {
+  return new Promise<{ status: number; reusedSocket: boolean }>((resolve, reject) => {
+    const request = httpRequest({ host: '127.0.0.1', port, method, path, agent: options.agent }, (response) => {
+      response.resume();
+      response.on('end', () => resolve({ status: response.statusCode ?? 0, reusedSocket: request.reusedSocket }));
+    });
+    request.on('error', reject);
+    request.end(options.body);
+  });
 }
 
 const SAVE10 = { code: 'SAVE10', percentOff: 10, expiresOn: '2027-06-30', minOrderValue: '50.00' };
@@ -103,6 +120,20 @@ test('POST /api/coupons rejects a body over 10 KB', async (t) => {
   const reply = await api.post('/api/coupons', { ...SAVE10, padding: 'x'.repeat(11 * 1024) });
   assert.equal(reply.status, 413);
   assert.equal(reply.body.error.code, 'PAYLOAD_TOO_LARGE');
+});
+
+test('a body over 10 KB does not break the connection for the next request', async (t) => {
+  const api = await startApi(t);
+  await api.post('/api/coupons', SAVE10);
+  // One socket, kept alive, so the GET has to travel on the same connection.
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  t.after(() => agent.destroy());
+
+  const tooLarge = await rawRequest(api.port, 'POST', '/api/coupons', { body: 'x'.repeat(2 * 1024 * 1024), agent });
+  assert.equal(tooLarge.status, 413);
+  const next = await rawRequest(api.port, 'GET', '/api/coupons/SAVE10', { agent });
+  assert.equal(next.status, 200);
+  assert.equal(next.reusedSocket, true);
 });
 
 test('GET /api/coupons/:code returns the coupon, whatever the case', async (t) => {
