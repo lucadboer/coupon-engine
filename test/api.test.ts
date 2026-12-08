@@ -215,3 +215,17 @@ test('apply: unknown coupon is a 404, a bad cart total is a 400', async (t) => {
   assert.equal(invalid.status, 400);
   assert.deepEqual(invalid.body.error.details, [{ field: 'cartTotal', message: 'must be a string like "80.00", greater than zero' }]);
 });
+
+test('20 parallel checkouts on a coupon with 5 uses: exactly 5 get it', async (t) => {
+  const api = await startApi(t);
+  await api.post('/api/coupons', { ...SAVE10, usageLimit: 5 });
+
+  const replies = await Promise.all(
+    Array.from({ length: 20 }, () => api.post('/api/coupons/SAVE10/apply', { cartTotal: '80.00' })),
+  );
+
+  const statuses = replies.map((reply) => reply.status);
+  assert.equal(statuses.filter((status) => status === 200).length, 5);
+  assert.equal(statuses.filter((status) => status === 422).length, 15);
+  assert.equal((await api.get('/api/coupons/SAVE10')).body.timesUsed, 5);
+});
