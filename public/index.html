@@ -116,14 +116,16 @@
       const body = { code: fields.get('code'), expiresOn: fields.get('expiresOn') };
       const discountValue = fields.get('discountValue').trim();
       if (fields.get('discountType') === 'percent') {
-        // Send the number; if it is not one, send the text so the server explains why.
-        const percent = Number(discountValue);
-        body.percentOff = Number.isNaN(percent) ? discountValue : percent;
+        // Digits become a number. Anything else ("12.5", "0x10") is sent as
+        // typed, so the server rejects it and explains why.
+        body.percentOff = /^\d+$/.test(discountValue) ? Number(discountValue) : discountValue;
       } else {
         body.amountOff = discountValue;
       }
-      if (fields.get('usageLimit')) body.usageLimit = Number(fields.get('usageLimit'));
-      if (fields.get('minOrderValue')) body.minOrderValue = fields.get('minOrderValue');
+      const usageLimit = fields.get('usageLimit').trim();
+      if (usageLimit) body.usageLimit = Number(usageLimit);
+      const minOrderValue = fields.get('minOrderValue').trim();
+      if (minOrderValue) body.minOrderValue = minOrderValue;
       return callApi('POST', '/api/coupons', body);
     }, (coupon) => `Created.\n${describeCoupon(coupon)}`);
 
