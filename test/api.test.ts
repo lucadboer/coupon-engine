@@ -32,6 +32,7 @@ async function startApi(t: TestContext) {
   }
 
   return {
+    base,
     post: (path: string, body: unknown) => call('POST', path, body),
     get: (path: string) => call('GET', path),
     setNow: (iso: string) => {
@@ -228,4 +229,12 @@ test('20 parallel checkouts on a coupon with 5 uses: exactly 5 get it', async (t
   assert.equal(statuses.filter((status) => status === 200).length, 5);
   assert.equal(statuses.filter((status) => status === 422).length, 15);
   assert.equal((await api.get('/api/coupons/SAVE10')).body.timesUsed, 5);
+});
+
+test('GET / serves the page', async (t) => {
+  const api = await startApi(t);
+  const response = await fetch(api.base + '/');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type') ?? '', /^text\/html/);
+  assert.match(await response.text(), /<h1>Coupon Engine<\/h1>/);
 });

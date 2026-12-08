@@ -1,6 +1,7 @@
 // The HTTP layer: routing, reading JSON bodies, and turning coupons and
 // errors into JSON responses. The rules themselves live in coupon.ts.
 
+import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { evaluate, normalizeCode, statusOf } from './coupon.ts';
 import type { Coupon, Rejection } from './coupon.ts';
@@ -9,6 +10,8 @@ import type { Store } from './store.ts';
 import { parseApplyRequest, parseCreateRequest } from './validation.ts';
 import type { FieldError } from './validation.ts';
 
+// The whole frontend is one static file, read once at startup.
+const INDEX_HTML = readFileSync(new URL('../public/index.html', import.meta.url));
 const MAX_BODY_BYTES = 10 * 1024;
 const COUPON_PATH = /^\/api\/coupons\/([^/]+)$/;
 const APPLY_PATH = /^\/api\/coupons\/([^/]+)\/apply$/;
@@ -35,6 +38,11 @@ export function createApp(store: Store, now: () => Date) {
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
 
+    if (req.method === 'GET' && pathname === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(INDEX_HTML);
+      return;
+    }
     if (req.method === 'POST' && pathname === '/api/coupons') {
       return createCoupon(req, res);
     }
