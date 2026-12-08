@@ -55,3 +55,39 @@ export function computeDiscount(discount: Discount, cartCents: number): number {
   }
   return Math.min(discount.amountCents, cartCents);
 }
+
+export type Rejection = 'COUPON_EXPIRED' | 'USAGE_LIMIT_REACHED' | 'MIN_ORDER_NOT_MET';
+
+export type Evaluation =
+  | { ok: true; discountCents: number; totalCents: number }
+  | { ok: false; reason: Rejection };
+
+/**
+ * Decides whether a coupon applies to a cart on a given UTC day, and if so
+ * the discount and the new total. It reads only, it never consumes a use.
+ * The checks run in a fixed order: there is no point asking a shopper to add
+ * items to reach the minimum for a coupon that has expired or is used up.
+ */
+export function evaluate(coupon: Coupon, cartCents: number, today: string): Evaluation {
+  // The coupon works for the whole expiry day, so only a later day fails.
+  if (today > coupon.expiresOn) {
+    return { ok: false, reason: 'COUPON_EXPIRED' };
+  }
+  if (coupon.usageLimit !== null && coupon.timesUsed >= coupon.usageLimit) {
+    return { ok: false, reason: 'USAGE_LIMIT_REACHED' };
+  }
+  if (cartCents < coupon.minOrderCents) {
+    return { ok: false, reason: 'MIN_ORDER_NOT_MET' };
+  }
+  const discountCents = computeDiscount(coupon.discount, cartCents);
+  return { ok: true, discountCents, totalCents: cartCents - discountCents };
+}
+
+export type CouponStatus = 'active' | 'expired' | 'exhausted';
+
+/** The state shown on lookup. Expired wins over exhausted. */
+export function statusOf(coupon: Coupon, today: string): CouponStatus {
+  if (today > coupon.expiresOn) return 'expired';
+  if (coupon.usageLimit !== null && coupon.timesUsed >= coupon.usageLimit) return 'exhausted';
+  return 'active';
+}
