@@ -18,7 +18,7 @@ export function parseCreateRequest(body: Record<string, unknown>): Parsed<NewCou
 
   const code = normalizeCode(body.code);
   if (code === null) {
-    errors.push({ field: 'code', message: 'must be 3 to 32 letters, digits, "-" or "_"' });
+    errors.push({ field: 'code', message: 'must be 3 to 32 letters, digits, "-" or "_", starting with a letter or digit' });
   }
 
   // Exactly one of percentOff and amountOff. null counts as absent, so the
