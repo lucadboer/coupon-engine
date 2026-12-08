@@ -33,6 +33,12 @@ test('formatMoney always prints two decimals', () => {
   assert.equal(formatMoney(99_999_999_999), '999999999.99');
 });
 
+test('formatMoney refuses negative or fractional cents', () => {
+  for (const cents of [-150, -5, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => formatMoney(cents), RangeError, `expected ${cents} to throw`);
+  }
+});
+
 test('parse then format round-trips', () => {
   assert.equal(formatMoney(parseMoney('33.33')!), '33.33');
   assert.equal(formatMoney(parseMoney('8')!), '8.00');
