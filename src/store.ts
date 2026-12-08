@@ -40,7 +40,9 @@ type CouponRow = {
 };
 
 export function openStore(path: string): Store {
-  // timeout: a second process waits up to 5s for the write lock instead of failing.
+  // timeout: if another process holds the write lock, wait up to 5 s instead
+  // of failing at once. The driver is synchronous, so the wait blocks this
+  // whole process, and running out of time ends in a 500.
   const db = new DatabaseSync(path, { timeout: 5000 });
   db.exec(SCHEMA);
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../src/store.ts';
 import type { NewCoupon } from '../src/coupon.ts';
 
@@ -88,6 +89,25 @@ test('two connections to the same file cannot oversell the last uses', () => {
     assert.equal(second.find('SAVE10')?.timesUsed, 3);
     first.close();
     second.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the table itself refuses times_used above the limit', () => {
+  // Simulates a future bug: an UPDATE that forgot the condition.
+  const dir = mkdtempSync(join(tmpdir(), 'coupon-engine-'));
+  try {
+    const file = join(dir, 'coupons.db');
+    const store = openStore(file);
+    store.insert(newCoupon({ usageLimit: 1 }), CREATED_AT);
+    store.redeem('SAVE10');
+
+    const raw = new DatabaseSync(file);
+    assert.throws(() => raw.exec("UPDATE coupons SET times_used = times_used + 1 WHERE code = 'SAVE10'"), /CHECK constraint failed/);
+    assert.equal(store.find('SAVE10')?.timesUsed, 1);
+    raw.close();
+    store.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
