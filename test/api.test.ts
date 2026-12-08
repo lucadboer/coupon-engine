@@ -160,6 +160,20 @@ test('GET /api/coupons/:code reports an expired coupon', async (t) => {
   assert.equal((await api.get('/api/coupons/SPRING')).body.status, 'expired');
 });
 
+test('a malformed request target is a 404, not a server error', async (t) => {
+  const api = await startApi(t);
+  await api.post('/api/coupons', SAVE10);
+  for (const path of ['//[', '//a:99999/x', 'http://other.example/api/coupons/SAVE10', '/api/coupons\\SAVE10']) {
+    assert.equal((await rawRequest(api.port, 'GET', path)).status, 404, path);
+  }
+});
+
+test('the query string is ignored', async (t) => {
+  const api = await startApi(t);
+  await api.post('/api/coupons', SAVE10);
+  assert.equal((await api.get('/api/coupons/SAVE10?utm_source=email')).status, 200);
+});
+
 test('unknown routes and methods are a 404', async (t) => {
   const api = await startApi(t);
   for (const reply of [await api.get('/api/nothing'), await api.get('/api/coupons'), await api.post('/api/coupons/SAVE10', {})]) {

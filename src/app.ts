@@ -36,7 +36,9 @@ class ApiError extends Error {
  */
 export function createApp(store: Store, now: () => Date) {
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+    // The path without the query string. Not new URL(): it throws on targets
+    // like "//[" and quietly rewrites others (a backslash becomes a slash).
+    const pathname = (req.url ?? '/').split('?')[0];
 
     if (req.method === 'GET' && pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
