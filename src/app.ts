@@ -1,0 +1,139 @@
+// The HTTP layer: routing, reading JSON bodies, and turning coupons and
+// errors into JSON responses. The rules themselves live in coupon.ts.
+
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { normalizeCode, statusOf } from './coupon.ts';
+import type { Coupon } from './coupon.ts';
+import { formatMoney } from './money.ts';
+import type { Store } from './store.ts';
+import { parseCreateRequest } from './validation.ts';
+import type { FieldError } from './validation.ts';
+
+const MAX_BODY_BYTES = 10 * 1024;
+const COUPON_PATH = /^\/api\/coupons\/([^/]+)$/;
+
+/** An error that becomes a JSON response with this status and code. */
+class ApiError extends Error {
+  status: number;
+  code: string;
+  details?: FieldError[];
+
+  constructor(status: number, code: string, message: string, details?: FieldError[]) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+/**
+ * Builds the request handler. The store and the clock are passed in, so
+ * tests can use an in-memory database and pick the date.
+ */
+export function createApp(store: Store, now: () => Date) {
+  async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+
+    if (req.method === 'POST' && pathname === '/api/coupons') {
+      return createCoupon(req, res);
+    }
+    const couponMatch = COUPON_PATH.exec(pathname);
+    if (req.method === 'GET' && couponMatch) {
+      return getCoupon(couponMatch[1], res);
+    }
+    throw new ApiError(404, 'NOT_FOUND', 'No such route.');
+  }
+
+  async function createCoupon(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const parsed = parseCreateRequest(await readJsonBody(req));
+    if (!parsed.ok) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Request is invalid.', parsed.errors);
+    }
+    const coupon = store.insert(parsed.value, now().toISOString());
+    if (coupon === null) {
+      throw new ApiError(409, 'COUPON_ALREADY_EXISTS', `Coupon ${parsed.value.code} already exists.`);
+    }
+    sendJson(res, 201, toView(coupon));
+  }
+
+  function getCoupon(rawCode: string, res: ServerResponse): void {
+    sendJson(res, 200, toView(findCoupon(rawCode)));
+  }
+
+  /** A code that is not even valid cannot exist, so it is a 404 as well. */
+  function findCoupon(rawCode: string): Coupon {
+    const code = normalizeCode(decodePathSegment(rawCode));
+    const coupon = code === null ? null : store.find(code);
+    if (coupon === null) {
+      throw new ApiError(404, 'COUPON_NOT_FOUND', 'No coupon with this code.');
+    }
+    return coupon;
+  }
+
+  /** The JSON shape of a coupon: money as strings, status worked out for today. */
+  function toView(coupon: Coupon) {
+    const { discount } = coupon;
+    return {
+      code: coupon.code,
+      percentOff: discount.type === 'percent' ? discount.percent : null,
+      amountOff: discount.type === 'fixed' ? formatMoney(discount.amountCents) : null,
+      expiresOn: coupon.expiresOn,
+      usageLimit: coupon.usageLimit,
+      minOrderValue: coupon.minOrderCents > 0 ? formatMoney(coupon.minOrderCents) : null,
+      timesUsed: coupon.timesUsed,
+      status: statusOf(coupon, now()),
+      createdAt: coupon.createdAt,
+    };
+  }
+
+  return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    try {
+      await route(req, res);
+    } catch (error) {
+      if (error instanceof ApiError) {
+        const details = error.details ? { details: error.details } : {};
+        sendJson(res, error.status, { error: { code: error.code, message: error.message, ...details } });
+      } else {
+        console.error(error);
+        sendJson(res, 500, { error: { code: 'INTERNAL_ERROR', message: 'Something went wrong.' } });
+      }
+    }
+  };
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      throw new ApiError(413, 'PAYLOAD_TOO_LARGE', 'Request body is larger than 10 KB.');
+    }
+    chunks.push(chunk);
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    body = undefined;
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new ApiError(400, 'INVALID_JSON', 'Request body must be a JSON object.');
+  }
+  return body as Record<string, unknown>;
+}
+
+/** decodeURIComponent throws on a broken escape like "%E0%A4%A"; treat it as no code. */
+function decodePathSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+}
