@@ -135,3 +135,83 @@ test('unknown routes and methods are a 404', async (t) => {
     assert.equal(reply.body.error.code, 'NOT_FOUND');
   }
 });
+
+// The brief's table, end to end: create the coupon, apply it, check the reply.
+const workedExamples = [
+  { coupon: SAVE10, cartTotal: '80.00', discount: '8.00', total: '72.00' },
+  { coupon: SAVE10, cartTotal: '50.00', discount: '5.00', total: '45.00' },
+  { coupon: { code: 'TENOFF', amountOff: '10.00', expiresOn: '2027-06-30' }, cartTotal: '8.00', discount: '8.00', total: '0.00' },
+  { coupon: { code: 'SAVE15', percentOff: 15, expiresOn: '2027-06-30' }, cartTotal: '33.33', discount: '4.99', total: '28.34' },
+  { coupon: { code: 'SPRING', percentOff: 20, expiresOn: '2026-03-31' }, cartTotal: '100.00', discount: '20.00', total: '80.00', now: '2026-03-31T23:59:59.999Z' },
+];
+
+for (const example of workedExamples) {
+  test(`POST /api/coupons/:code/apply: ${example.coupon.code} on ${example.cartTotal} gives ${example.total}`, async (t) => {
+    const api = await startApi(t);
+    if (example.now) api.setNow(example.now);
+    await api.post('/api/coupons', example.coupon);
+    const reply = await api.post(`/api/coupons/${example.coupon.code}/apply`, { cartTotal: example.cartTotal });
+    assert.equal(reply.status, 200);
+    assert.deepEqual(reply.body, {
+      code: example.coupon.code,
+      cartTotal: example.cartTotal,
+      discount: example.discount,
+      total: example.total,
+    });
+  });
+}
+
+test('POST /api/coupons/:code/apply: SAVE10 on 49.99 is rejected', async (t) => {
+  const api = await startApi(t);
+  await api.post('/api/coupons', SAVE10);
+  const reply = await api.post('/api/coupons/SAVE10/apply', { cartTotal: '49.99' });
+  assert.equal(reply.status, 422);
+  assert.deepEqual(reply.body.error, {
+    code: 'MIN_ORDER_NOT_MET',
+    message: 'This coupon needs a cart total of at least 50.00.',
+  });
+});
+
+test('a successful apply consumes a use, a rejected one does not', async (t) => {
+  const api = await startApi(t);
+  await api.post('/api/coupons', SAVE10);
+  await api.post('/api/coupons/save10/apply', { cartTotal: '80.00' });
+  await api.post('/api/coupons/SAVE10/apply', { cartTotal: '60.00' });
+  await api.post('/api/coupons/SAVE10/apply', { cartTotal: '10.00' }); // below the minimum
+  await api.post('/api/coupons/SAVE10/apply', { cartTotal: 'ten' }); // invalid
+  assert.equal((await api.get('/api/coupons/SAVE10')).body.timesUsed, 2);
+});
+
+test('apply stops at the usage limit', async (t) => {
+  const api = await startApi(t);
+  await api.post('/api/coupons', { ...SAVE10, usageLimit: 1 });
+  assert.equal((await api.post('/api/coupons/SAVE10/apply', { cartTotal: '80.00' })).status, 200);
+  const second = await api.post('/api/coupons/SAVE10/apply', { cartTotal: '80.00' });
+  assert.equal(second.status, 422);
+  assert.equal(second.body.error.code, 'USAGE_LIMIT_REACHED');
+  const lookup = await api.get('/api/coupons/SAVE10');
+  assert.equal(lookup.body.timesUsed, 1);
+  assert.equal(lookup.body.status, 'exhausted');
+});
+
+test('apply rejects a coupon once its expiry day is over (UTC)', async (t) => {
+  const api = await startApi(t);
+  await api.post('/api/coupons', { code: 'SPRING', percentOff: 20, expiresOn: '2026-03-31' });
+  api.setNow('2026-04-01T00:00:00Z');
+  const reply = await api.post('/api/coupons/SPRING/apply', { cartTotal: '100.00' });
+  assert.equal(reply.status, 422);
+  assert.deepEqual(reply.body.error, { code: 'COUPON_EXPIRED', message: 'This coupon expired on 2026-03-31.' });
+  assert.equal((await api.get('/api/coupons/SPRING')).body.timesUsed, 0);
+});
+
+test('apply: unknown coupon is a 404, a bad cart total is a 400', async (t) => {
+  const api = await startApi(t);
+  const unknown = await api.post('/api/coupons/NOPE/apply', { cartTotal: '80.00' });
+  assert.equal(unknown.status, 404);
+  assert.equal(unknown.body.error.code, 'COUPON_NOT_FOUND');
+
+  await api.post('/api/coupons', SAVE10);
+  const invalid = await api.post('/api/coupons/SAVE10/apply', { cartTotal: 80 });
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(invalid.body.error.details, [{ field: 'cartTotal', message: 'must be a string like "80.00", greater than zero' }]);
+});

@@ -2,15 +2,16 @@
 // errors into JSON responses. The rules themselves live in coupon.ts.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { normalizeCode, statusOf } from './coupon.ts';
-import type { Coupon } from './coupon.ts';
+import { evaluate, normalizeCode, statusOf } from './coupon.ts';
+import type { Coupon, Rejection } from './coupon.ts';
 import { formatMoney } from './money.ts';
 import type { Store } from './store.ts';
-import { parseCreateRequest } from './validation.ts';
+import { parseApplyRequest, parseCreateRequest } from './validation.ts';
 import type { FieldError } from './validation.ts';
 
 const MAX_BODY_BYTES = 10 * 1024;
 const COUPON_PATH = /^\/api\/coupons\/([^/]+)$/;
+const APPLY_PATH = /^\/api\/coupons\/([^/]+)\/apply$/;
 
 /** An error that becomes a JSON response with this status and code. */
 class ApiError extends Error {
@@ -41,6 +42,10 @@ export function createApp(store: Store, now: () => Date) {
     if (req.method === 'GET' && couponMatch) {
       return getCoupon(couponMatch[1], res);
     }
+    const applyMatch = APPLY_PATH.exec(pathname);
+    if (req.method === 'POST' && applyMatch) {
+      return applyCoupon(applyMatch[1], req, res);
+    }
     throw new ApiError(404, 'NOT_FOUND', 'No such route.');
   }
 
@@ -58,6 +63,33 @@ export function createApp(store: Store, now: () => Date) {
 
   function getCoupon(rawCode: string, res: ServerResponse): void {
     sendJson(res, 200, toView(findCoupon(rawCode)));
+  }
+
+  /** Applying a coupon redeems it: a successful apply consumes one use. */
+  async function applyCoupon(rawCode: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const parsed = parseApplyRequest(await readJsonBody(req));
+    if (!parsed.ok) {
+      throw new ApiError(400, 'VALIDATION_ERROR', 'Request is invalid.', parsed.errors);
+    }
+    const { cartCents } = parsed.value;
+    const coupon = findCoupon(rawCode);
+
+    // First the rules, which only read, so a rejected cart consumes nothing.
+    const result = evaluate(coupon, cartCents, now());
+    if (!result.ok) {
+      throw new ApiError(422, result.reason, rejectionMessage(result.reason, coupon));
+    }
+    // Then the only write. The rules above saw a snapshot; this conditional
+    // UPDATE is what enforces the limit when checkouts race for the last use.
+    if (!store.redeem(coupon.code)) {
+      throw new ApiError(422, 'USAGE_LIMIT_REACHED', rejectionMessage('USAGE_LIMIT_REACHED', coupon));
+    }
+    sendJson(res, 200, {
+      code: coupon.code,
+      cartTotal: formatMoney(cartCents),
+      discount: formatMoney(result.discountCents),
+      total: formatMoney(result.totalCents),
+    });
   }
 
   /** A code that is not even valid cannot exist, so it is a 404 as well. */
@@ -122,6 +154,17 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
     throw new ApiError(400, 'INVALID_JSON', 'Request body must be a JSON object.');
   }
   return body as Record<string, unknown>;
+}
+
+function rejectionMessage(reason: Rejection, coupon: Coupon): string {
+  switch (reason) {
+    case 'COUPON_EXPIRED':
+      return `This coupon expired on ${coupon.expiresOn}.`;
+    case 'USAGE_LIMIT_REACHED':
+      return 'This coupon has no uses left.';
+    case 'MIN_ORDER_NOT_MET':
+      return `This coupon needs a cart total of at least ${formatMoney(coupon.minOrderCents)}.`;
+  }
 }
 
 /** decodeURIComponent throws on a broken escape like "%E0%A4%A"; treat it as no code. */
