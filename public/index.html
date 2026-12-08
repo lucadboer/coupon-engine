@@ -8,6 +8,7 @@
     body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.4; }
     section { border: 1px solid #ccc; border-radius: 6px; padding: 0.5rem 1rem 1rem; margin-bottom: 1.5rem; }
     label { display: block; margin-top: 0.6rem; }
+    label.inline { display: inline-block; margin-right: 1rem; }
     input { font: inherit; padding: 0.2rem 0.3rem; }
     button { font: inherit; margin-top: 0.8rem; padding: 0.3rem 0.8rem; }
     small { color: #666; }
@@ -25,10 +26,9 @@
     <form id="create-form">
       <label>Code <input name="code" required placeholder="SAVE10"></label>
       <small>3 to 32 letters, digits, "-" or "_", starting with a letter or digit. Not case sensitive.</small>
-      <label>
-        <input type="radio" name="discountType" value="percent" checked> Percentage
-        <input type="radio" name="discountType" value="fixed"> Fixed amount
-      </label>
+      <!-- One label per radio: a label wrapping both would always select the first. -->
+      <label class="inline"><input type="radio" name="discountType" value="percent" checked> Percentage</label>
+      <label class="inline"><input type="radio" name="discountType" value="fixed"> Fixed amount</label>
       <label>Discount <input name="discountValue" required placeholder="10 or 10.00" inputmode="decimal"></label>
       <label>Expires on <input name="expiresOn" type="date" required></label>
       <small>The coupon works until the end of this day, UTC.</small>
