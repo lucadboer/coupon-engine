@@ -70,6 +70,8 @@ test('computeDiscount never discounts more than the cart', () => {
   assert.equal(computeDiscount({ type: 'fixed', amountCents: 1000 }, 1000), 1000);
   assert.equal(computeDiscount({ type: 'fixed', amountCents: 1000 }, 1), 1);
   assert.equal(computeDiscount({ type: 'fixed', amountCents: 250 }, 1000), 250);
+  // Validation stops percentages above 100, but the maths must not rely on it.
+  assert.equal(computeDiscount({ type: 'percent', percent: 150 }, 1000), 1000);
 });
 
 test('computeDiscount stays exact at the largest cart', () => {

@@ -41,6 +41,11 @@ test('insert returns null when the code is taken', () => {
   assert.deepEqual(store.find('SAVE10')?.discount, { type: 'percent', percent: 10 });
 });
 
+test('the database refuses a percentage above 100', () => {
+  const store = openStore(':memory:');
+  assert.throws(() => store.insert(newCoupon({ discount: { type: 'percent', percent: 150 } }), CREATED_AT), /CHECK constraint failed/);
+});
+
 test('find returns null for an unknown code', () => {
   assert.equal(openStore(':memory:').find('NOPE'), null);
 });

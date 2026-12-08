@@ -8,12 +8,13 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS coupons (
     code            TEXT    PRIMARY KEY,
     discount_type   TEXT    NOT NULL CHECK (discount_type IN ('percent', 'fixed')),
-    discount_value  INTEGER NOT NULL CHECK (discount_value > 0),
+    discount_value  INTEGER NOT NULL CHECK (discount_value > 0),  -- whole percent, or cents
     expires_on      TEXT    NOT NULL,
     usage_limit     INTEGER CHECK (usage_limit IS NULL OR usage_limit > 0),
     min_order_cents INTEGER NOT NULL CHECK (min_order_cents >= 0),
     times_used      INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT    NOT NULL,
+    CHECK (discount_type = 'fixed' OR discount_value <= 100),
     -- Last line of defence: the database itself refuses to oversell.
     CHECK (usage_limit IS NULL OR times_used <= usage_limit)
   ) STRICT`;

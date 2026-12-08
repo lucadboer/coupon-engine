@@ -49,14 +49,13 @@ export function utcDate(moment: Date): string {
 
 /**
  * The discount in cents for a cart. A percentage is rounded down to a whole
- * cent (15% of 33.33 is 4.9995, so 4.99). A fixed amount never exceeds the
- * cart, so the total never goes below zero.
+ * cent (15% of 33.33 is 4.9995, so 4.99).
  */
 export function computeDiscount(discount: Discount, cartCents: number): number {
-  if (discount.type === 'percent') {
-    return Math.floor((cartCents * discount.percent) / 100);
-  }
-  return Math.min(discount.amountCents, cartCents);
+  const discountCents =
+    discount.type === 'percent' ? Math.floor((cartCents * discount.percent) / 100) : discount.amountCents;
+  // Never more than the cart, whatever the discount, so the total never goes below zero.
+  return Math.min(discountCents, cartCents);
 }
 
 export type Rejection = 'COUPON_EXPIRED' | 'USAGE_LIMIT_REACHED' | 'MIN_ORDER_NOT_MET';
