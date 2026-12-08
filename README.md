@@ -68,6 +68,8 @@ curl -s localhost:3000/api/coupons/SAVE10
 {"code":"SAVE10","percentOff":10,"amountOff":null,"expiresOn":"2027-06-30","usageLimit":100,"minOrderValue":"50.00","timesUsed":1,"status":"active","createdAt":"2026-12-08T20:00:00.000Z"}
 ```
 
+`status` is `active`, `expired` or `exhausted` (no uses left).
+
 | Status | Error code | When |
 |---|---|---|
 | 400 | `VALIDATION_ERROR`, `INVALID_JSON` | Bad input. `details` lists every bad field. |
@@ -93,7 +95,7 @@ curl -s localhost:3000/api/coupons/SAVE10
 
 **Applying a coupon uses it.** A successful apply counts as one use, a rejected one counts nothing. Apply is the only one of the three operations that can move the counter, so that's where the limit is enforced. Downsides: a retry after a timeout counts twice, and a payment that fails after apply loses a use. See What I didn't build.
 
-**Usage limit and minimum order are optional.** The examples say "none" for the minimum and never mention a limit. Missing or `null` means no minimum and no limit.
+**Usage limit and minimum order are optional.** The examples say "none" for the minimum and never mention a limit. Missing or `null` means no minimum and no limit. The minimum is inclusive and is checked against the cart total before the discount: SAVE10 accepts 50.00 (the shopper pays 45.00) and refuses 49.99.
 
 **Usage limit under concurrency.** The check and the increment are one statement:
 
@@ -118,7 +120,7 @@ If it changes no row, the coupon is used up. Two checkouts racing for the last u
 - **Preview, reserve and confirm.** Apply redeems right away, so a failed payment loses a use. With no payment step in this project there's nothing to confirm against.
 - **Editing, deactivating or deleting coupons.** Not in the three operations. Once a field can change, every rule that reads it also has to move into the guarded `UPDATE`.
 - **Auth and rate limiting.** Anyone can create coupons and guess codes. On a local demo that's fine; in production create is an admin action and apply is a brute force target.
-- **Per-customer limits, start dates, stacking, discount caps, product-specific coupons.** Not asked. Each one is a check in `evaluate()` plus a column.
+- **Per-customer limits, start dates, stacking, discount caps, product-specific coupons.** Not asked. Start dates and discount caps are a check in `evaluate()` plus a column. The others are bigger: per-customer limits need the redemptions table from Production, stacking needs several codes redeemed in one transaction, and product-specific coupons need the cart's lines, not just its total.
 - **Listing coupons.** Lookup is by code only.
 - **Frontend tests.** The page is a thin `fetch` wrapper. The API tests cover the behaviour.
 
