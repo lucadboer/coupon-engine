@@ -147,7 +147,7 @@ If this were handling real checkouts, I'd change these things:
 
 ## AI usage
 
-I built this with Claude Code. I set the rules: TypeScript, as few dependencies as possible, the newest stable Node and packages, and code simple enough to explain line by line. Claude Fable wrote the design and reviewed each step. Claude Opus wrote the code and the tests. The reviews attacked a running server, ran a real race with three processes on the same database file, and used mutation testing (break the code on purpose and see if a test fails). Each fix went in as its own commit. Agents are fast, so the commits are only minutes apart, but they are in the order the work happened.
+I built this with Claude Code. I set the rules: TypeScript, as few dependencies as possible, the newest stable Node and packages, and code simple enough to explain line by line. Claude Fable wrote the design and reviewed each step. Claude Opus wrote the code and the tests. The reviews attacked a running server, ran a real race with three processes on the same database file, and used mutation testing (break the code on purpose and see if a test fails). Each fix went in as its own commit. Agents are fast, so the commits are only minutes apart, but they are in the order the work happened. If you want to extend the project with an AI agent, `AGENTS.md` has the commands, the layout and the rules that must not break.
 
 Places where the AI's output was wrong or not good enough:
 
